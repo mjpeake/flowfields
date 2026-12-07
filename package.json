@@ -27,5 +27,9 @@
     "debounce": "^2.2.0",
     "gl-matrix": "^3.4.3",
     "simplex-noise": "^4.0.3"
+  },
+  "overrides": {
+    "websocket-driver": "0.8.0",
+    "node-forge": "1.4.4"
   }
 }
