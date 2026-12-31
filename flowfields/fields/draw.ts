@@ -10,6 +10,8 @@ export interface DrawOptions {
     continuousSpeed?: number;
     continuousDensity?: number;
     continuousWarmup?: number;
+    continuousTailScale?: number;
+    continuousPersistence?: number;
 }
 
 export interface FlowController {

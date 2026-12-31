@@ -16,7 +16,7 @@ interface Strand {
 // moving heads and tails rather than a moving mask over a finished raster.
 function strokeRange(
     ctx: CanvasRenderingContext2D, path: FlowPath, from: number, to: number,
-    opacity: number, config: Config, stride = 1
+    opacity: number, config: Config, stride = 1, cap: CanvasLineCap = "round"
 ) {
     const points = path.points;
     const length = points.length / 2 - 1;
@@ -27,7 +27,7 @@ function strokeRange(
     const firstFraction = from - start;
     const x = (n: number) => points[2 * n];
     const y = (n: number) => points[2 * n + 1];
-    ctx.lineCap = "round";
+    ctx.lineCap = cap;
     ctx.lineJoin = "round";
     ctx.lineWidth = config.flowWidth;
     ctx.strokeStyle = path.color;
@@ -78,8 +78,12 @@ export default function ContinuousDraw(
     const bounded = (value: number | undefined, fallback: number, min: number, max: number) =>
         value !== undefined && Number.isFinite(value) ? Math.max(min, Math.min(max, value)) : fallback;
     const speedScale = bounded(options.continuousSpeed, 1, .25, 2);
-    const densityScale = bounded(options.continuousDensity, 1, .5, 3);
+    const densityScale = bounded(options.continuousDensity, 1, .5, 4);
     const warmup = bounded(options.continuousWarmup, 0, 0, 1);
+    const tailScale = bounded(options.continuousTailScale, 1, .5, 2.5);
+    const persistence = style === "streams" ? bounded(options.continuousPersistence, 0, 0, 20) : 0;
+    const persistentCanvas = persistence > 0 ? document.createElement("canvas") : undefined;
+    const persistentContext = persistentCanvas?.getContext("2d");
     const overlapBirths = style === "streams" && densityScale >= 2;
     const replacementTailFraction = .30;
 
@@ -100,7 +104,7 @@ export default function ContinuousDraw(
         const travel = Math.max(.85, length / velocity);
         // Streams have a motion-defined trailing window. Silk paths build and
         // dissolve gently as whole strands, overlapping new births.
-        const tail = style === "silk" ? 3.5 + Math.random() * 2.5 : 5.2 + Math.random() * 3.6;
+        const tail = (style === "silk" ? 3.5 + Math.random() * 2.5 : 5.2 + Math.random() * 3.6) * tailScale;
         return { path, layer, start, travel, tail };
     }
 
@@ -121,8 +125,8 @@ export default function ContinuousDraw(
         const tailStart = (age - strand.tail) / strand.travel * length;
         // At high densities trade redundant 1px samples and subdivisions
         // for many more independently evolving native trajectories.
-        const steps = densityScale >= 2 ? 4 : 6;
-        const stride = densityScale >= 2 ? 2 : 1;
+        const steps = densityScale >= 3.5 ? 3 : densityScale >= 2 ? 4 : 6;
+        const stride = densityScale >= 3.5 ? 3 : densityScale >= 2 ? 2 : 1;
         const step = (head - tailStart) / steps;
         for (let segment = 0; segment < steps; segment++) {
             const from = tailStart + step * segment;
@@ -137,9 +141,50 @@ export default function ContinuousDraw(
         ctx!.clearRect(0, 0, canvas.width, canvas.height);
         ctx!.fillStyle = config.backgroundColor;
         ctx!.fillRect(0, 0, canvas.width, canvas.height);
+        if (persistentCanvas && persistentContext) ctx!.drawImage(persistentCanvas, 0, 0);
         for (const strand of retiring) drawStrand(strand);
         for (const strand of strands) drawStrand(strand);
         ctx!.globalAlpha = 1;
+    }
+
+    function persistentFrame(previous: number) {
+        if (!persistentContext) return;
+        // Fade only transparent history pixels, never repeatedly blend a
+        // coloured background into them. New native path segments accumulate
+        // naturally with source-over alpha, preserving the authored inks.
+        const dt = Math.max(0, elapsed - previous);
+        persistentContext.globalCompositeOperation = "destination-out";
+        persistentContext.globalAlpha = 1 - Math.exp(-dt / persistence);
+        persistentContext.fillStyle = "#000000";
+        persistentContext.fillRect(0, 0, canvas.width, canvas.height);
+        persistentContext.globalCompositeOperation = "source-over";
+        for (const strand of strands) {
+            const length = strand.path.points.length / 2 - 1;
+            const from = (previous - strand.start) / strand.travel * length;
+            const to = (elapsed - strand.start) / strand.travel * length;
+            strokeRange(persistentContext, strand.path, from, to, .32, config, 3, "butt");
+        }
+        persistentContext.globalAlpha = 1;
+    }
+
+    function prewarmHistory(strand: Strand) {
+        if (!persistentContext) return;
+        const age = -strand.start;
+        const start = Math.max(0, age - persistence * 2);
+        const end = Math.min(age, strand.travel);
+        if (end <= start) return;
+        const length = strand.path.points.length / 2 - 1;
+        // Native history predating the first visible frame, weighted by age.
+        // This seeds a coherent field without using a static overlay or mask.
+        const segments = 2;
+        for (let index = 0; index < segments; index++) {
+            const from = start + (end - start) * index / segments;
+            const to = start + (end - start) * (index + 1) / segments;
+            const alpha = .32 * Math.exp(-(age - (from + to) / 2) / persistence);
+            strokeRange(persistentContext, strand.path, from / strand.travel * length,
+                to / strand.travel * length, alpha, config, 3, "butt");
+        }
+        persistentContext.globalAlpha = 1;
     }
 
     function inkFrame(previous: number) {
@@ -179,6 +224,7 @@ export default function ContinuousDraw(
         if (timestamp - lastPaint >= 1000 / 30 - 0.5) {
             lastPaint = timestamp;
             if (style === "ink") inkFrame(lastPaintElapsed);
+            if (persistentContext) persistentFrame(lastPaintElapsed);
             retiring = retiring.filter(strand => elapsed - strand.start < strand.travel + strand.tail);
             for (let i = 0; i < strands.length; i++) {
                 const old = strands[i];
@@ -220,11 +266,17 @@ export default function ContinuousDraw(
         // CSS viewport pixels drive the density, not physical DPR. Keep
         // very large canvases bounded while allowing more strands at typical
         // desktop and mobile sizes.
-        const desired = Math.min(960, Math.round(baseCount * densityScale));
-        targetCount = overlapBirths ? Math.min(720, desired) : desired;
-        retirementCapacity = overlapBirths ? Math.min(960 - targetCount, Math.round(targetCount * .38)) : 0;
+        const cap = densityScale >= 3.5 ? (shortEdge < 500 ? 820 : 1200) : 960;
+        const desired = Math.min(cap, Math.round(baseCount * densityScale));
+        targetCount = overlapBirths ? Math.min(Math.round(cap * .75), desired) : desired;
+        retirementCapacity = overlapBirths ? Math.min(cap - targetCount, Math.round(targetCount * .38)) : 0;
         strands = [];
         retiring = [];
+        if (persistentCanvas && persistentContext) {
+            persistentCanvas.width = width;
+            persistentCanvas.height = height;
+            persistentContext.clearRect(0, 0, width, height);
+        }
         for (let i = 0; i < targetCount; i++) {
             const strand = spawn(i % layers, 0);
             // Phase each strand across its cycle before the first visible
@@ -239,6 +291,7 @@ export default function ContinuousDraw(
                 ? -strand.travel * (.45 + .55 * phase / warmup)
                 : -cycle * ((phase - warmup) / Math.max(Number.EPSILON, 1 - warmup));
             strands.push(strand);
+            prewarmHistory(strand);
         }
         // Prewarm a small retirement pool as well as the growing paths;
         // its phases will dissolve asynchronously as new overlaps arrive.
@@ -247,6 +300,7 @@ export default function ContinuousDraw(
             strand.start = -(strand.travel + strand.tail *
                 (replacementTailFraction + (1 - replacementTailFraction) * Math.random()));
             retiring.push(strand);
+            prewarmHistory(strand);
         }
         paint();
         request();
@@ -293,6 +347,7 @@ export default function ContinuousDraw(
             media.removeEventListener?.("change", handleMotion);
             strands = [];
             retiring = [];
+            if (persistentCanvas) persistentCanvas.width = persistentCanvas.height = 0;
         },
     };
 }
