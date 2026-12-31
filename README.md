@@ -72,12 +72,26 @@ The updated configuration (`Config`) offers a more flexible and dynamic way to c
 - `FlowFields.FlowField(id, config, { paused: true })` can start paused, and returns a controller with `pause()`, `resume()`, `restart()`, `finish()` and `destroy()`. Destroy a renderer when removing it from a page to cancel its animation and resize handlers. Optionally set `initialProgress: 0.06` to draw a small native set of paths before playback starts, useful for a paused showcase.
 
 #### **Continuous trails**
-- Set `{ continuous: "streams" }` in the third argument to animate staggered native paths with a moving fading tail. New paths sample a slowly shifting Perlin noise slice; the existing strands complete naturally before replacement.
-- `{ continuous: "silk" }` grows and softly dissolves each entire strand; `{ continuous: "ink" }` leaves a persistent fading ink trace behind the moving heads.
-- Set `continuousSpeed` and `continuousDensity` as optional multipliers (default 1), bounded to 0.25–2 and 0.5–4 respectively. Density uses CSS viewport dimensions and a hard maximum of 1200 live strands (820 for small screens). Dense stream modes overlap new births with naturally dissolving previous tails within this cap, preventing periodic empty-looking frames. Set `continuousWarmup` (0–1, default 0) to prewarm a fraction of strands into late growth rather than starting at uniformly random lifecycle ages. `continuousTailScale` (0.5–2.5, default 1) independently scales the fading lifetime; multiplying it by the inverse change in head speed preserves the physical tail length when retiming a composition. Streams additionally support `continuousPersistence` (0–20 seconds, default 0) to deposit freshly traversed native segments into a transparent history layer which fades exponentially.
-- `{ continuous: "advection" }` advances actual particle positions through the native Perlin field, drawing only translucent travelled segments into fading history. Unlike streams it does not overlay brighter moving tails; depth emerges from repeated overlaps. Its default history is 12 seconds, and its warmup (0–1, advection default 0.45) pre-runs the same particle simulation for up to 2.5 history time constants. Its transparent history uses multiplicative decay to retain palette colors. It caps particles at 600 (360 on narrow screens). Set `continuousEvolution` (0–1, advection default 0.035, other modes 0.45) and `continuousTurns` (0.5–3, advection default 1.65, other modes 2.15) for field evolution and curvature. Smaller layer spacing keeps different palette inks aligned.
-- Advection hosts that already provide the exact artwork background with CSS may opt into `continuousDirectCanvas: true`. The same translucent history is drawn directly into the visible canvas, eliminating its separate backing surface and per-frame full-canvas compositing. The canvas bitmap is transparent in this mode; use the default buffered rendering if exporting an opaque image. Its optional controller `setPalette(colors, backgroundColor, flowIntensity)` returns `true` when existing history can be transferred in place, retaining particle geometry, alpha and playback state. Use six-digit hex colours and update the host CSS background. Shared inks require no pixel rewrite; monochrome can tint exactly, while unrelated palettes transfer composited history into mixtures of the new authored inks until exact native strokes replace it. The default buffered and progressive APIs are unchanged.
-- Continuous modes are opt-in; the default progressive composition and immediate `drawDuration: 0` behavior remain unchanged. A reduced-motion preference produces a finished still rather than continuous motion.
+The default is a gradually drawn finished composition. To animate moving particles and their fading trails instead, opt into advection:
+
+```js
+FlowFields.FlowField('flowfield', new FlowFields.Config({
+    color: ['#7BC8E7', '#3190C8', '#18456F'],
+    backgroundColor: '#0C1220',
+    layerCount: 2,
+    layerStep: 0.08
+}), { continuous: 'advection', continuousSpeed: 0.52, continuousDensity: 2.3 });
+```
+
+Advection uses ordered colour layers (at least one per colour), not the static `colorDistribution` setting. Reduced motion still renders a finished native composition.
+
+- **`continuousSpeed` / `continuousDensity`**: motion and particle count multipliers, default `1` (ranges `0.25–2` / `0.5–4`). Responsive limits are 600 particles on desktop and 360 on narrow screens.
+- **`continuousPersistence`**: trail decay time in seconds, default `12` (`1–20`).
+- **`continuousWarmup`**: pre-run the native field to populate trails before the initial frame, default `0.45` (`0–1`).
+- **`continuousEvolution` / `continuousTurns`**: field evolution and curvature, defaults `0.035` / `1.65`.
+- **`continuousDirectCanvas: true`**: for hosts supplying the exact CSS background, draw transparent history on the visible canvas without a separate backing canvas. Default buffered rendering retains an opaque export.
+- **`continuousAsyncWarmup: true`**: direct hosts can prepare the same initial field in short tasks. Await `controller.ready` before revealing it; resolves false if disposed while preparing.
+- Direct hosts can call `controller.setPalette(colors, backgroundColor, flowIntensity)` to retain the moving particles and trail opacity when switching palettes. Use six-digit hex colours and update the host CSS background. Shared inks remain untouched; unrelated historical colour mixtures are transferred until exact new strokes naturally replace them.
 
 #### **Noise and Layering Control**
 - **`noiseScale`** (number):

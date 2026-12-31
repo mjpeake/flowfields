@@ -6,19 +6,22 @@ export interface DrawOptions {
     paused?: boolean;
     reducedMotion?: boolean;
     initialProgress?: number;
-    continuous?: "streams" | "silk" | "ink" | "advection";
+    continuous?: 'advection';
     continuousSpeed?: number;
     continuousDensity?: number;
     continuousWarmup?: number;
-    continuousTailScale?: number;
     continuousPersistence?: number;
     continuousEvolution?: number;
     continuousTurns?: number;
     // Opt-in for hosts whose CSS supplies the artwork background.
     continuousDirectCanvas?: boolean;
+    // Direct advection hosts may prepare a complete initial still in chunks.
+    continuousAsyncWarmup?: boolean;
 }
 
 export interface FlowController {
+    // Optional direct-host readiness; false if disposed before preparation.
+    ready?: Promise<boolean>;
     pause(): void;
     resume(): void;
     restart(): void;
