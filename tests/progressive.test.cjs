@@ -6,7 +6,7 @@ const vm = require("node:vm");
 
 const source = fs.readFileSync(path.join(__dirname, "../dist/flowfields.js"), "utf8");
 
-function fixture({ duration = 1000, fps = 60, paused = false, reducedMotion = false, initialProgress = 0, continuous, continuousSpeed, continuousDensity, continuousWarmup } = {}) {
+function fixture({ duration = 1000, fps = 60, paused = false, reducedMotion = false, initialProgress = 0, continuous, continuousSpeed, continuousDensity, continuousWarmup, continuousTailScale, continuousPersistence } = {}) {
   class Canvas {
     constructor() {
       this.id = "flowfield";
@@ -64,7 +64,7 @@ function fixture({ duration = 1000, fps = 60, paused = false, reducedMotion = fa
     flowDensity: 0.5, flowWidth: 1, flowIntensity: 0.25,
     layerCount: 2, layerStep: 0.1, drawDuration: duration,
   });
-  const control = sandbox.FlowFields.FlowField("flowfield", config, { paused, initialProgress, continuous, continuousSpeed, continuousDensity, continuousWarmup });
+  const control = sandbox.FlowFields.FlowField("flowfield", config, { paused, initialProgress, continuous, continuousSpeed, continuousDensity, continuousWarmup, continuousTailScale, continuousPersistence });
   const frame = () => {
     now += 1000 / fps;
     const callbacks = Array.from(scheduled.values());
@@ -188,7 +188,7 @@ test("continuous speed and responsive strand density can be tuned independently"
 });
 
 test("warm continuous scene starts composed but remains staggered and paused correctly", () => {
-  const warm = fixture({ continuous: "streams", continuousWarmup: .45, continuousDensity: 3, continuousSpeed: .82, paused: true });
+  const warm = fixture({ continuous: "streams", continuousWarmup: .45, continuousDensity: 4, continuousSpeed: .64, continuousTailScale: 1.28125, continuousPersistence: 12, paused: true });
   const initial = warm.snapshot();
   assert.ok(warm.count() > 0);
   assert.equal(warm.pending(), 0);
@@ -206,4 +206,21 @@ test("warm continuous scene starts composed but remains staggered and paused cor
   }
   assert.ok(minimum > 100, "dense streams sustain visible ranges over successive births");
   warm.control.destroy();
+});
+
+test("persistent streams add actual traversed native segments without altering initial physics", () => {
+  const plain = fixture({ continuous: "streams", continuousDensity: 4 });
+  const additive = fixture({ continuous: "streams", continuousDensity: 4, continuousPersistence: 12 });
+  assert.ok(additive.count() > plain.count(), "prewarmed history deposits native paths behind the foreground");
+  additive.advance(60);
+  const frame = additive.snapshot();
+  additive.control.pause();
+  additive.advance(60);
+  assert.equal(additive.snapshot(), frame);
+  additive.control.resume();
+  additive.advance(60);
+  assert.notEqual(additive.snapshot(), frame);
+  additive.control.destroy();
+  plain.control.destroy();
+  assert.ok(additive.disposed());
 });
