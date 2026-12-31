@@ -357,7 +357,7 @@ export default function ContinuousDraw(
         }
         if (style === "advection") {
             cellSize = GetCellSize(canvas, config);
-            const count = Math.min(shortEdge < 500 ? 440 : 720, desired);
+            const count = Math.min(shortEdge < 500 ? 360 : 600, desired);
             for (let i = 0; i < count; i++) {
                 const particle = spawnParticle(i % layers);
                 particle.remaining *= .30 + .70 * Math.random();
