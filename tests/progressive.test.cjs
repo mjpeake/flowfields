@@ -6,7 +6,7 @@ const vm = require("node:vm");
 
 const source = fs.readFileSync(path.join(__dirname, "../dist/flowfields.js"), "utf8");
 
-function fixture({ duration = 1000, fps = 60, paused = false, reducedMotion = false, initialProgress = 0, continuous, continuousSpeed, continuousDensity, continuousWarmup, continuousTailScale, continuousPersistence, continuousEvolution, continuousTurns, continuousDirectCanvas } = {}) {
+function fixture({ duration = 1000, fps = 60, paused = false, reducedMotion = false, initialProgress = 0, continuous, continuousSpeed, continuousDensity, continuousWarmup, continuousPersistence, continuousEvolution, continuousTurns, continuousDirectCanvas, continuousAsyncWarmup, warmupClock = false, layerCount = 2 } = {}) {
   class Canvas {
     constructor() {
       this.id = "flowfield";
@@ -39,7 +39,7 @@ function fixture({ duration = 1000, fps = 60, paused = false, reducedMotion = fa
   const math = Object.create(Math);
   let seed = 9876;
   math.random = () => ((seed = Math.imul(seed, 1664525) + 1013904223 | 0) >>> 0) / 4294967296;
-  let now = 0, next = 1, observed = false, createdCanvases = 0;
+  let now = 0, next = 1, observed = false, createdCanvases = 0, budgetClock = 0;
   const scheduled = new Map(), events = new Map(), handlers = new Map(), preferences = new Set();
   const media = {
     matches: reducedMotion,
@@ -55,7 +55,7 @@ function fixture({ duration = 1000, fps = 60, paused = false, reducedMotion = fa
   };
   const sandbox = {
     console: { log() {}, error(message) { throw Error(message); } }, Math: math, document,
-    HTMLCanvasElement: Canvas, window: null, performance: { now: () => now },
+    HTMLCanvasElement: Canvas, window: null, performance: { now: () => warmupClock ? (budgetClock += 2) : now },
     requestAnimationFrame(fn) { scheduled.set(next, fn); return next++; },
     cancelAnimationFrame(id) { scheduled.delete(id); },
     matchMedia: () => media, setTimeout, clearTimeout,
@@ -69,9 +69,9 @@ function fixture({ duration = 1000, fps = 60, paused = false, reducedMotion = fa
   const config = new sandbox.FlowFields.Config({
     backgroundColor: "#101010", color: ["#FFFFFA", "#9FBBBB", "#CD9966"],
     flowDensity: 0.5, flowWidth: 1, flowIntensity: 0.25,
-    layerCount: 2, layerStep: 0.1, drawDuration: duration,
+    layerCount, layerStep: 0.1, drawDuration: duration,
   });
-  const control = sandbox.FlowFields.FlowField("flowfield", config, { paused, initialProgress, continuous, continuousSpeed, continuousDensity, continuousWarmup, continuousTailScale, continuousPersistence, continuousEvolution, continuousTurns, continuousDirectCanvas });
+  const control = sandbox.FlowFields.FlowField("flowfield", config, { paused, initialProgress, continuous, continuousSpeed, continuousDensity, continuousWarmup, continuousPersistence, continuousEvolution, continuousTurns, continuousDirectCanvas, continuousAsyncWarmup });
   const frame = () => {
     now += 1000 / fps;
     const callbacks = Array.from(scheduled.values());
@@ -154,8 +154,8 @@ test("visibility pause, reduced-motion finished still, and disposal", () => {
   assert.equal(running.disposed(), true);
 });
 
-for (const continuous of ["streams", "silk", "ink", "advection"]) {
-  test(`continuous ${continuous} keeps native strands evolving, can pause, and respects reduced motion`, () => {
+test("advection keeps native trails evolving, can pause, and respects reduced motion", () => {
+    const continuous = "advection";
     const scene = fixture({ continuous, fps: 15 });
     assert.ok(scene.count() > 0);
     const before = scene.snapshot();
@@ -182,24 +182,23 @@ for (const continuous of ["streams", "silk", "ink", "advection"]) {
     const still = fixture({ continuous, reducedMotion: true });
     assert.equal(still.pending(), 0);
     assert.equal(still.snapshot(), fixture({ duration: 0 }).snapshot());
-  });
-}
+});
 
 test("continuous speed and responsive strand density can be tuned independently", () => {
-  const base = fixture({ continuous: "streams" });
-  const denser = fixture({ continuous: "streams", continuousDensity: 1.35 });
+  const base = fixture({ continuous: "advection" });
+  const denser = fixture({ continuous: "advection", continuousDensity: 1.35 });
   assert.ok(denser.count() > base.count(), "more live strands must paint more path ranges");
-  const faster = fixture({ continuous: "streams", continuousSpeed: 1.2 });
+  const faster = fixture({ continuous: "advection", continuousSpeed: 1.2 });
   base.advance(90);
   faster.advance(90);
   assert.notEqual(base.snapshot(), faster.snapshot(), "faster native path progression differs");
-  const invalid = fixture({ continuous: "streams", continuousSpeed: NaN, continuousDensity: Infinity });
-  assert.equal(invalid.snapshot(), fixture({ continuous: "streams" }).snapshot());
+  const invalid = fixture({ continuous: "advection", continuousSpeed: NaN, continuousDensity: Infinity });
+  assert.equal(invalid.snapshot(), fixture({ continuous: "advection" }).snapshot());
   base.control.destroy(); denser.control.destroy(); faster.control.destroy(); invalid.control.destroy();
 });
 
 test("warm continuous scene starts composed but remains staggered and paused correctly", () => {
-  const warm = fixture({ continuous: "streams", continuousWarmup: .45, continuousDensity: 4, continuousSpeed: .64, continuousTailScale: 1.28125, continuousPersistence: 12, paused: true });
+  const warm = fixture({ continuous: "advection", continuousWarmup: .45, continuousDensity: 4, continuousSpeed: .64, continuousPersistence: 12, paused: true });
   const initial = warm.snapshot();
   assert.ok(warm.count() > 0);
   assert.equal(warm.pending(), 0);
@@ -215,14 +214,14 @@ test("warm continuous scene starts composed but remains staggered and paused cor
     warm.advance(60);
     minimum = Math.min(minimum, warm.count());
   }
-  assert.ok(minimum > 100, "dense streams sustain visible ranges over successive births");
+  assert.ok(minimum > 100, "dense particles sustain visible ranges over successive births");
   warm.control.destroy();
 });
 
-test("persistent streams add actual traversed native segments without altering initial physics", () => {
-  const plain = fixture({ continuous: "streams", continuousDensity: 4 });
-  const additive = fixture({ continuous: "streams", continuousDensity: 4, continuousPersistence: 12 });
-  assert.ok(additive.count() > plain.count(), "prewarmed history deposits native paths behind the foreground");
+test("history persistence changes native pre-roll and respects pause", () => {
+  const plain = fixture({ continuous: "advection", continuousDensity: 2, continuousPersistence: 6 });
+  const additive = fixture({ continuous: "advection", continuousDensity: 2, continuousPersistence: 12 });
+  assert.notEqual(additive.snapshot(), plain.snapshot(), "longer history runs a longer native pre-roll");
   additive.advance(60);
   const frame = additive.snapshot();
   additive.control.pause();
@@ -238,8 +237,8 @@ test("persistent streams add actual traversed native segments without altering i
 
 
 test("continuous field evolution and curvature are independently tunable", () => {
-  const normal = fixture({ continuous: "streams" });
-  const calm = fixture({ continuous: "streams", continuousEvolution: .035, continuousTurns: 1.55 });
+  const normal = fixture({ continuous: "advection" });
+  const calm = fixture({ continuous: "advection", continuousEvolution: .025, continuousTurns: 1.55 });
   assert.notEqual(calm.snapshot(), normal.snapshot());
   calm.advance(120);
   const frame = calm.snapshot();
@@ -297,4 +296,36 @@ test("unrelated direct palettes transfer authored colors while preserving pixel 
   assert.ok(JSON.parse(scene.snapshot()).every(([color]) => ["#FF0000", "#00FF00", "#0000FF"].includes(color)));
   assert.equal(scene.control.setPalette(["invalid"], "#101010", .23), false);
   scene.control.destroy(); assert.ok(scene.disposed());
+});
+
+
+test("chunked direct warmup is seed-identical and does not start playback prematurely", async () => {
+  const options = { continuous: "advection", continuousDirectCanvas: true, continuousWarmup: .35, continuousDensity: 2.3, continuousSpeed: .52, continuousPersistence: 14.7, paused: true };
+  const sync = fixture(options);
+  const asyncScene = fixture({ ...options, continuousAsyncWarmup: true, warmupClock: true });
+  assert.equal(asyncScene.pending(), 0);
+  assert.equal(asyncScene.count(), 0, "construction must yield before doing the pre-roll");
+  asyncScene.hidden(true);
+  assert.equal(asyncScene.pending(), 0);
+  asyncScene.hidden(false);
+  assert.equal(await asyncScene.control.ready, true);
+  assert.equal(asyncScene.snapshot(), sync.snapshot());
+  assert.equal(asyncScene.pending(), 0);
+  asyncScene.control.resume(); sync.control.resume();
+  asyncScene.advance(30); sync.advance(30);
+  assert.equal(asyncScene.snapshot(), sync.snapshot());
+  asyncScene.control.destroy(); sync.control.destroy();
+  assert.ok(asyncScene.disposed());
+  const removed = fixture({ ...options, continuousAsyncWarmup: true });
+  removed.control.destroy();
+  assert.equal(await removed.control.ready, false);
+  assert.ok(removed.disposed());
+});
+
+
+test("advection uses all authored layer colours even with the default layer count", () => {
+  const scene = fixture({ continuous: "advection", layerCount: 0 });
+  const colors = new Set(JSON.parse(scene.snapshot()).map(([color]) => color));
+  assert.deepEqual(colors, new Set(["#FFFFFA", "#9FBBBB", "#CD9966"]));
+  scene.control.destroy();
 });

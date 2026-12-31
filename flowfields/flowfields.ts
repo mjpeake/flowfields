@@ -1,5 +1,5 @@
 import Draw, { DrawOptions, FlowController } from "./fields/draw";
-import ContinuousDraw from "./fields/continuous";
+import DrawAdvection from './fields/continuous';
 import Config from "./fields/config";
 import Examples from "./fields/examples";
 
@@ -17,7 +17,7 @@ function FlowField(id: string = "flowfield", config: Config, options: DrawOption
         canvas = loadCanvas(container);
     }
     console.log("[FlowFields] Using config", config)
-    return options.continuous ? ContinuousDraw(canvas, config, options, options.continuous) : Draw(canvas, config, options);
+    return options.continuous === 'advection' ? DrawAdvection(canvas, config, options) : Draw(canvas, config, options);
 }
 
 function loadCanvas(div: HTMLElement): HTMLCanvasElement {

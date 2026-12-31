@@ -35,11 +35,12 @@ export function retintHistory(ctx: CanvasRenderingContext2D, previous: string[],
         fresh.includes(color) || color === backdrop ? color :
         fresh[Math.round(i * (fresh.length - 1) / Math.max(1, old.length - 1))]
     )!);
-    const segments = source.flatMap((a, i) => source.slice(i).map((b, j) => {
-        const d = b.map((value, k) => value - a[k]);
-        const inv = 1 / (d[0] ** 2 + d[1] ** 2 + d[2] ** 2 || 1);
-        const x = destination[i], y = destination[i + j];
-        return { a, d, inv, x, delta: y.map((value, k) => value - x[k]) };
+    const segments = source.flatMap((sourceStart, i) => source.slice(i).map((sourceEnd, j) => {
+        const direction = sourceEnd.map((value, channel) => value - sourceStart[channel]);
+        const inverseLengthSquared = 1 / (direction[0] ** 2 + direction[1] ** 2 + direction[2] ** 2 || 1);
+        const destinationStart = destination[i], destinationEnd = destination[i + j];
+        const destinationDirection = destinationEnd.map((value, channel) => value - destinationStart[channel]);
+        return { sourceStart, direction, inverseLengthSquared, destinationStart, destinationDirection };
     }));
     const image = ctx.getImageData(0, 0, ctx.canvas.width, ctx.canvas.height);
     const pixels = image.data;
@@ -52,18 +53,18 @@ export function retintHistory(ctx: CanvasRenderingContext2D, previous: string[],
         const key = (r << 16) | (g << 8) | b;
         let mapped = memo.get(key);
         if (mapped === undefined) {
-            let best = Infinity, selected = segments[0], mix = 0;
+            let nearestDistance = Infinity, selected = segments[0], mixture = 0;
             for (const segment of segments) {
-                const x = r - segment.a[0], y = g - segment.a[1], z = b - segment.a[2];
-                const t = Math.max(0, Math.min(1, (x * segment.d[0] + y * segment.d[1] + z * segment.d[2]) * segment.inv));
-                const dx = x - t * segment.d[0], dy = y - t * segment.d[1], dz = z - t * segment.d[2];
+                const x = r - segment.sourceStart[0], y = g - segment.sourceStart[1], z = b - segment.sourceStart[2];
+                const t = Math.max(0, Math.min(1, (x * segment.direction[0] + y * segment.direction[1] + z * segment.direction[2]) * segment.inverseLengthSquared));
+                const dx = x - t * segment.direction[0], dy = y - t * segment.direction[1], dz = z - t * segment.direction[2];
                 const distance = dx * dx + dy * dy + dz * dz;
-                if (distance < best) { best = distance; selected = segment; mix = t; }
-                if (!best) break;
+                if (distance < nearestDistance) { nearestDistance = distance; selected = segment; mixture = t; }
+                if (!nearestDistance) break;
             }
-            mapped = (Math.round(selected.x[0] + selected.delta[0] * mix) << 16) |
-                (Math.round(selected.x[1] + selected.delta[1] * mix) << 8) |
-                Math.round(selected.x[2] + selected.delta[2] * mix);
+            mapped = (Math.round(selected.destinationStart[0] + selected.destinationDirection[0] * mixture) << 16) |
+                (Math.round(selected.destinationStart[1] + selected.destinationDirection[1] * mixture) << 8) |
+                Math.round(selected.destinationStart[2] + selected.destinationDirection[2] * mixture);
             if (memo.size < 65536) memo.set(key, mapped);
         }
         pixels[i] = mapped >> 16;
