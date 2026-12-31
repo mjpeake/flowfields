@@ -14,8 +14,8 @@ function GetNoise(config: Config, position: vec2, cellSize: number, layer: numbe
     return noise(fieldX * config.noiseScale, fieldY * config.noiseScale, layer * config.noiseScale)
 }
 
-function SetDirection(out: vec2, noise: number) {
-    const angle = noise * (2 * Math.PI);
+function SetDirection(out: vec2, noise: number, turns = 1) {
+    const angle = noise * (2 * Math.PI) * turns;
     out[0] = Math.cos(angle);
     out[1] = Math.sin(angle);
 }
