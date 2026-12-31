@@ -6,12 +6,14 @@ export interface DrawOptions {
     paused?: boolean;
     reducedMotion?: boolean;
     initialProgress?: number;
-    continuous?: "streams" | "silk" | "ink";
+    continuous?: "streams" | "silk" | "ink" | "advection";
     continuousSpeed?: number;
     continuousDensity?: number;
     continuousWarmup?: number;
     continuousTailScale?: number;
     continuousPersistence?: number;
+    continuousEvolution?: number;
+    continuousTurns?: number;
 }
 
 export interface FlowController {

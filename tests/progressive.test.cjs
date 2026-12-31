@@ -6,7 +6,7 @@ const vm = require("node:vm");
 
 const source = fs.readFileSync(path.join(__dirname, "../dist/flowfields.js"), "utf8");
 
-function fixture({ duration = 1000, fps = 60, paused = false, reducedMotion = false, initialProgress = 0, continuous, continuousSpeed, continuousDensity, continuousWarmup, continuousTailScale, continuousPersistence } = {}) {
+function fixture({ duration = 1000, fps = 60, paused = false, reducedMotion = false, initialProgress = 0, continuous, continuousSpeed, continuousDensity, continuousWarmup, continuousTailScale, continuousPersistence, continuousEvolution, continuousTurns } = {}) {
   class Canvas {
     constructor() {
       this.id = "flowfield";
@@ -64,7 +64,7 @@ function fixture({ duration = 1000, fps = 60, paused = false, reducedMotion = fa
     flowDensity: 0.5, flowWidth: 1, flowIntensity: 0.25,
     layerCount: 2, layerStep: 0.1, drawDuration: duration,
   });
-  const control = sandbox.FlowFields.FlowField("flowfield", config, { paused, initialProgress, continuous, continuousSpeed, continuousDensity, continuousWarmup, continuousTailScale, continuousPersistence });
+  const control = sandbox.FlowFields.FlowField("flowfield", config, { paused, initialProgress, continuous, continuousSpeed, continuousDensity, continuousWarmup, continuousTailScale, continuousPersistence, continuousEvolution, continuousTurns });
   const frame = () => {
     now += 1000 / fps;
     const callbacks = Array.from(scheduled.values());
@@ -143,7 +143,7 @@ test("visibility pause, reduced-motion finished still, and disposal", () => {
   assert.equal(running.disposed(), true);
 });
 
-for (const continuous of ["streams", "silk", "ink"]) {
+for (const continuous of ["streams", "silk", "ink", "advection"]) {
   test(`continuous ${continuous} keeps native strands evolving, can pause, and respects reduced motion`, () => {
     const scene = fixture({ continuous, fps: 15 });
     assert.ok(scene.count() > 0);
@@ -223,4 +223,17 @@ test("persistent streams add actual traversed native segments without altering i
   additive.control.destroy();
   plain.control.destroy();
   assert.ok(additive.disposed());
+});
+
+
+test("continuous field evolution and curvature are independently tunable", () => {
+  const normal = fixture({ continuous: "streams" });
+  const calm = fixture({ continuous: "streams", continuousEvolution: .035, continuousTurns: 1.55 });
+  assert.notEqual(calm.snapshot(), normal.snapshot());
+  calm.advance(120);
+  const frame = calm.snapshot();
+  calm.advance(120);
+  assert.notEqual(calm.snapshot(), frame);
+  calm.control.destroy(); normal.control.destroy();
+  assert.ok(calm.disposed());
 });
