@@ -6,7 +6,7 @@ const vm = require("node:vm");
 
 const source = fs.readFileSync(path.join(__dirname, "../dist/flowfields.js"), "utf8");
 
-function fixture({ duration = 1000, fps = 60, paused = false, reducedMotion = false, initialProgress = 0, continuous, continuousSpeed, continuousDensity, continuousWarmup, continuousTailScale, continuousPersistence, continuousEvolution, continuousTurns } = {}) {
+function fixture({ duration = 1000, fps = 60, paused = false, reducedMotion = false, initialProgress = 0, continuous, continuousSpeed, continuousDensity, continuousWarmup, continuousTailScale, continuousPersistence, continuousEvolution, continuousTurns, continuousDirectCanvas } = {}) {
   class Canvas {
     constructor() {
       this.id = "flowfield";
@@ -32,7 +32,7 @@ function fixture({ duration = 1000, fps = 60, paused = false, reducedMotion = fa
   const math = Object.create(Math);
   let seed = 9876;
   math.random = () => ((seed = Math.imul(seed, 1664525) + 1013904223 | 0) >>> 0) / 4294967296;
-  let now = 0, next = 1, observed = false;
+  let now = 0, next = 1, observed = false, createdCanvases = 0;
   const scheduled = new Map(), events = new Map(), handlers = new Map(), preferences = new Set();
   const media = {
     matches: reducedMotion,
@@ -41,7 +41,7 @@ function fixture({ duration = 1000, fps = 60, paused = false, reducedMotion = fa
   };
   const document = {
     hidden: false,
-    createElement: () => new Canvas(),
+    createElement: () => { createdCanvases++; return new Canvas(); },
     getElementById: () => canvas,
     addEventListener: (type, fn) => events.set(type, fn),
     removeEventListener: type => events.delete(type),
@@ -64,7 +64,7 @@ function fixture({ duration = 1000, fps = 60, paused = false, reducedMotion = fa
     flowDensity: 0.5, flowWidth: 1, flowIntensity: 0.25,
     layerCount: 2, layerStep: 0.1, drawDuration: duration,
   });
-  const control = sandbox.FlowFields.FlowField("flowfield", config, { paused, initialProgress, continuous, continuousSpeed, continuousDensity, continuousWarmup, continuousTailScale, continuousPersistence, continuousEvolution, continuousTurns });
+  const control = sandbox.FlowFields.FlowField("flowfield", config, { paused, initialProgress, continuous, continuousSpeed, continuousDensity, continuousWarmup, continuousTailScale, continuousPersistence, continuousEvolution, continuousTurns, continuousDirectCanvas });
   const frame = () => {
     now += 1000 / fps;
     const callbacks = Array.from(scheduled.values());
@@ -75,6 +75,8 @@ function fixture({ duration = 1000, fps = 60, paused = false, reducedMotion = fa
     control, frame,
     snapshot: () => JSON.stringify(canvas.getContext().paths),
     count: () => canvas.getContext().paths.length,
+    createdCanvases: () => createdCanvases,
+    width: () => canvas.width,
     pending: () => scheduled.size,
     hidden(value) { document.hidden = value; events.get("visibilitychange")?.(); },
     motion(value) { media.matches = value; for (const callback of preferences) callback({ matches: value }); },
@@ -236,4 +238,22 @@ test("continuous field evolution and curvature are independently tunable", () =>
   assert.notEqual(calm.snapshot(), frame);
   calm.control.destroy(); normal.control.destroy();
   assert.ok(calm.disposed());
+});
+
+
+test("direct advection preserves native paths without a backing canvas or changing disposal", () => {
+  const buffered = fixture({ continuous: "advection", continuousWarmup: 1, continuousDensity: 2.3, continuousSpeed: .52, continuousPersistence: 14.7, paused: true });
+  const direct = fixture({ continuous: "advection", continuousWarmup: 1, continuousDensity: 2.3, continuousSpeed: .52, continuousPersistence: 14.7, continuousDirectCanvas: true, paused: true });
+  assert.equal(direct.createdCanvases(), 0);
+  assert.equal(buffered.createdCanvases(), 1);
+  assert.equal(direct.snapshot(), buffered.snapshot());
+  direct.control.resume(); buffered.control.resume();
+  direct.advance(120); buffered.advance(120);
+  assert.equal(direct.snapshot(), buffered.snapshot());
+  direct.control.pause(); buffered.control.pause();
+  direct.control.restart(); buffered.control.restart();
+  assert.equal(direct.snapshot(), buffered.snapshot());
+  direct.control.destroy(); buffered.control.destroy();
+  assert.equal(direct.width(), 160, "do not clear the visible canvas at disposal");
+  assert.ok(direct.disposed()); assert.ok(buffered.disposed());
 });

@@ -98,18 +98,26 @@ export default function ContinuousDraw(
     const evolution = bounded(options.continuousEvolution, style === "advection" ? .035 : .45, 0, 1);
     const turns = bounded(options.continuousTurns, style === "advection" ? 1.65 : 2.15, .5, 3);
     const persistence = style === "advection" ? bounded(options.continuousPersistence, 12, 1, 20) : style === "streams" ? bounded(options.continuousPersistence, 0, 0, 20) : 0;
-    const persistentCanvas = persistence > 0 ? document.createElement("canvas") : undefined;
-    const persistentContext = persistentCanvas?.getContext("2d");
+    // Hosts with a matching CSS artwork background can draw the exact same
+    // transparent history directly into the output canvas, avoiding a full
+    // backing buffer and its clear/fill/composite on every frame.
+    const direct = style === "advection" && options.continuousDirectCanvas === true;
+    const persistentCanvas = persistence > 0 ? (direct ? canvas : document.createElement("canvas")) : undefined;
+    const persistentContext = direct ? ctx : persistentCanvas?.getContext("2d");
     const overlapBirths = style === "streams" && densityScale >= 2;
     const replacementTailFraction = .30;
 
+    function resetParticle(particle: Particle, width: number, height: number) {
+        // Keep the same random draw order and Float32 coordinate rounding.
+        vec2.set(particle.position, Math.random() * width, Math.random() * height);
+        particle.speed = shortEdge * .105 * speedScale * (.85 + .30 * Math.random());
+        particle.remaining = 9 + 13 * Math.random();
+    }
+
     function spawnParticle(layer: number): Particle {
-        return {
-            position: vec2.fromValues(Math.random() * canvas.width, Math.random() * canvas.height),
-            direction: vec2.create(), layer,
-            speed: shortEdge * .105 * speedScale * (.85 + .30 * Math.random()),
-            remaining: 9 + 13 * Math.random(),
-        };
+        const particle = { position: vec2.create(), direction: vec2.create(), layer, speed: 0, remaining: 0 };
+        resetParticle(particle, canvas.width, canvas.height);
+        return particle;
     }
 
     function advectFrame(previous: number, time: number) {
@@ -128,30 +136,35 @@ export default function ContinuousDraw(
             persistentContext.globalCompositeOperation = "source-over";
             nextDecay += periods * decayInterval;
         }
-        persistentContext.lineCap = "butt";
-        persistentContext.lineJoin = "round";
         persistentContext.lineWidth = config.flowWidth;
         persistentContext.globalAlpha = config.flowIntensity;
         const colors = Array.isArray(config.color) ? config.color : [config.color];
+        const width = canvas.width, height = canvas.height;
+        let lastColor: string | undefined;
         for (let i = 0; i < particles.length; i++) {
             const p = particles[i];
             const duration = Math.min(dt, p.remaining);
             const steps = Math.max(1, Math.ceil(duration * p.speed));
             const step = duration * p.speed / steps;
-            persistentContext.strokeStyle = colors[p.layer % colors.length];
+            const layer = p.layer * config.layerStep;
+            const color = colors[p.layer % colors.length];
+            if (lastColor !== color) {
+                persistentContext.strokeStyle = color;
+                lastColor = color;
+            }
             persistentContext.beginPath();
             persistentContext.moveTo(p.position[0], p.position[1]);
             for (let n = 0; n < steps; n++) {
-                const z = p.layer * config.layerStep + (previous + duration * n / steps) * evolution;
+                const z = layer + (previous + duration * n / steps) * evolution;
                 SetDirection(p.direction, GetNoise(config, p.position, cellSize, z), turns);
                 vec2.scaleAndAdd(p.position, p.position, p.direction, step);
                 persistentContext.lineTo(p.position[0], p.position[1]);
             }
             persistentContext.stroke();
             p.remaining -= duration;
-            if (p.remaining <= 0 || p.position[0] < -4 || p.position[0] > canvas.width + 4 ||
-                p.position[1] < -4 || p.position[1] > canvas.height + 4) {
-                particles[i] = spawnParticle(p.layer);
+            if (p.remaining <= 0 || p.position[0] < -4 || p.position[0] > width + 4 ||
+                p.position[1] < -4 || p.position[1] > height + 4) {
+                resetParticle(p, width, height);
             }
         }
         persistentContext.globalAlpha = 1;
@@ -206,6 +219,7 @@ export default function ContinuousDraw(
     }
 
     function paint() {
+        if (direct) return;
         ctx!.globalAlpha = 1;
         ctx!.clearRect(0, 0, canvas.width, canvas.height);
         ctx!.fillStyle = config.backgroundColor;
@@ -351,11 +365,17 @@ export default function ContinuousDraw(
         retiring = [];
         particles = [];
         if (persistentCanvas && persistentContext) {
-            persistentCanvas.width = width;
-            persistentCanvas.height = height;
+            if (!direct) {
+                persistentCanvas.width = width;
+                persistentCanvas.height = height;
+            }
             persistentContext.clearRect(0, 0, width, height);
         }
         if (style === "advection") {
+            if (persistentContext) {
+                persistentContext.lineCap = "butt";
+                persistentContext.lineJoin = "round";
+            }
             cellSize = GetCellSize(canvas, config);
             const count = Math.min(shortEdge < 500 ? 360 : 600, desired);
             for (let i = 0; i < count; i++) {
@@ -448,7 +468,7 @@ export default function ContinuousDraw(
             strands = [];
             retiring = [];
             particles = [];
-            if (persistentCanvas) persistentCanvas.width = persistentCanvas.height = 0;
+            if (persistentCanvas && !direct) persistentCanvas.width = persistentCanvas.height = 0;
         },
     };
 }
