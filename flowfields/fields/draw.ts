@@ -14,6 +14,8 @@ export interface DrawOptions {
     continuousPersistence?: number;
     continuousEvolution?: number;
     continuousTurns?: number;
+    // Opt-in for hosts whose CSS supplies the artwork background.
+    continuousDirectCanvas?: boolean;
 }
 
 export interface FlowController {
