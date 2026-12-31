@@ -24,6 +24,8 @@ export interface FlowController {
     restart(): void;
     finish(): void;
     destroy(): void;
+    // Direct advection only: retain living geometry and transparent history.
+    setPalette?(colors: string[], backgroundColor: string, flowIntensity?: number): boolean;
 }
 
 interface ActivePath {
