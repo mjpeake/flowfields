@@ -13,11 +13,6 @@ module.exports = {
   module: {
     rules: [
       {
-        // Exact native time-slice interpolation cache; no quantisation.
-        include: require.resolve("@chriscourses/perlin-noise"),
-        use: path.resolve(__dirname, "build/cache-noise.js")
-      },
-      {
         test: /\.ts$/,
         exclude: /node_modules/,
         use: 'ts-loader'
