@@ -1,6 +1,7 @@
 import Config from "./config";
 import { vec2 } from "gl-matrix";
 import { GetCellSize, GetNoise, SetDirection } from "./noise";
+import { retintHistory } from "./historyPalette";
 import TraceFlow, { FlowPath } from "./flow";
 import Draw, { DrawOptions, FlowController } from "./draw";
 
@@ -455,6 +456,18 @@ export default function ContinuousDraw(
         resume() { paused = false; request(); },
         restart() { setup(true); },
         finish() { paused = true; cancel(); if (style !== "ink") paint(); },
+        setPalette: direct ? (colors, backgroundColor, flowIntensity) => {
+            if (destroyed || !persistentContext || !colors.length) return false;
+            const old = Array.isArray(config.color) ? config.color : [config.color];
+            if (!retintHistory(persistentContext, old, colors, backgroundColor)) return false;
+            config.color = colors.slice();
+            config.backgroundColor = backgroundColor;
+            config.layerCount = colors.length - 1;
+            if (flowIntensity !== undefined && Number.isFinite(flowIntensity)) {
+                config.flowIntensity = Math.max(0, Math.min(1, flowIntensity));
+            }
+            return true;
+        } : undefined,
         destroy() {
             if (destroyed) return;
             destroyed = true;

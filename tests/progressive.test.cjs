@@ -14,7 +14,14 @@ function fixture({ duration = 1000, fps = 60, paused = false, reducedMotion = fa
         canvas: this,
         paths: [],
         clearRect() { this.paths = []; },
-        fillRect() { this.paths = []; },
+        fillRect() {
+          if (this.globalCompositeOperation === "source-in") this.paths = this.paths.map(([, alpha, points]) => [this.fillStyle, alpha, points]);
+          else this.paths = [];
+        },
+        pixelReads: 0,
+        image: { data: new Uint8ClampedArray([255,255,250,127,159,187,187,64,205,153,102,200,0,0,0,0]) },
+        getImageData() { this.pixelReads++; return this.image; },
+        putImageData(image) { this.image = image; },
         drawImage(other) { this.paths = other.getContext().paths.slice(); },
         beginPath() { this.points = []; },
         moveTo(...point) { this.points.push(point); },
@@ -77,6 +84,8 @@ function fixture({ duration = 1000, fps = 60, paused = false, reducedMotion = fa
     count: () => canvas.getContext().paths.length,
     createdCanvases: () => createdCanvases,
     width: () => canvas.width,
+    pixelReads: () => canvas.getContext().pixelReads,
+    pixels: () => Array.from(canvas.getContext().image.data),
     pending: () => scheduled.size,
     hidden(value) { document.hidden = value; events.get("visibilitychange")?.(); },
     motion(value) { media.matches = value; for (const callback of preferences) callback({ matches: value }); },
@@ -256,4 +265,36 @@ test("direct advection preserves native paths without a backing canvas or changi
   direct.control.destroy(); buffered.control.destroy();
   assert.equal(direct.width(), 160, "do not clear the visible canvas at disposal");
   assert.ok(direct.disposed()); assert.ok(buffered.disposed());
+});
+
+
+test("theme-compatible direct palettes preserve history and pause state without redrawing", () => {
+  const scene = fixture({ continuous: "advection", continuousDirectCanvas: true, paused: true });
+  const initial = scene.snapshot();
+  assert.ok(scene.control.setPalette(["#FFFFFA", "#9FBBBB"], "#CD9966", .23));
+  assert.equal(scene.snapshot(), initial);
+  assert.equal(scene.pixelReads(), 0);
+  assert.equal(scene.pending(), 0);
+  assert.equal(scene.createdCanvases(), 0);
+  assert.ok(scene.control.setPalette(["#111111"], "#ECECEC", .18));
+  const tinted = JSON.parse(scene.snapshot());
+  assert.deepEqual(tinted.map(([,a,p]) => [a,p]), JSON.parse(initial).map(([,a,p]) => [a,p]));
+  assert.ok(tinted.every(([color]) => color === "#111111"));
+  scene.control.resume(); scene.advance(60);
+  assert.equal(scene.pending(), 1);
+  assert.ok(JSON.parse(scene.snapshot()).every(([color]) => color === "#111111"));
+  scene.control.destroy(); assert.ok(scene.disposed());
+});
+
+test("unrelated direct palettes transfer authored colors while preserving pixel alpha and motion", () => {
+  const scene = fixture({ continuous: "advection", continuousDirectCanvas: true });
+  assert.ok(scene.control.setPalette(["#FF0000", "#00FF00", "#0000FF"], "#101010", .23));
+  assert.deepEqual(scene.pixels(), [255,0,0,127,0,255,0,64,0,0,255,200,0,0,0,0]);
+  assert.equal(scene.pixelReads(), 1);
+  assert.equal(scene.createdCanvases(), 0);
+  assert.equal(scene.pending(), 1);
+  scene.advance(60);
+  assert.ok(JSON.parse(scene.snapshot()).every(([color]) => ["#FF0000", "#00FF00", "#0000FF"].includes(color)));
+  assert.equal(scene.control.setPalette(["invalid"], "#101010", .23), false);
+  scene.control.destroy(); assert.ok(scene.disposed());
 });
