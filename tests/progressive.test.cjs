@@ -1,0 +1,144 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const test = require("node:test");
+const vm = require("node:vm");
+
+const source = fs.readFileSync(path.join(__dirname, "../dist/flowfields.js"), "utf8");
+
+function fixture({ duration = 1000, fps = 60, paused = false, reducedMotion = false, initialProgress = 0 } = {}) {
+  class Canvas {
+    constructor() {
+      this.id = "flowfield";
+      const context = {
+        canvas: this,
+        paths: [],
+        clearRect() { this.paths = []; },
+        fillRect() {},
+        drawImage(other) { this.paths = other.getContext().paths.slice(); },
+        beginPath() { this.points = []; },
+        moveTo(...point) { this.points.push(point); },
+        lineTo(...point) { this.points.push(point); },
+        stroke() { this.paths.push([this.strokeStyle, this.globalAlpha, this.points]); },
+      };
+      this.context = context;
+      this.width = this.height = 1;
+    }
+    getContext() { return this.context; }
+    getBoundingClientRect() { return { width: 160, height: 120 }; }
+  }
+
+  const canvas = new Canvas();
+  const math = Object.create(Math);
+  let seed = 9876;
+  math.random = () => ((seed = Math.imul(seed, 1664525) + 1013904223 | 0) >>> 0) / 4294967296;
+  let now = 0, next = 1, observed = false;
+  const scheduled = new Map(), events = new Map(), handlers = new Map(), preferences = new Set();
+  const media = {
+    matches: reducedMotion,
+    addEventListener(type, fn) { preferences.add(fn); },
+    removeEventListener(type, fn) { preferences.delete(fn); },
+  };
+  const document = {
+    hidden: false,
+    createElement: () => new Canvas(),
+    getElementById: () => canvas,
+    addEventListener: (type, fn) => events.set(type, fn),
+    removeEventListener: type => events.delete(type),
+  };
+  const sandbox = {
+    console: { log() {}, error(message) { throw Error(message); } }, Math: math, document,
+    HTMLCanvasElement: Canvas, window: null, performance: { now: () => now },
+    requestAnimationFrame(fn) { scheduled.set(next, fn); return next++; },
+    cancelAnimationFrame(id) { scheduled.delete(id); },
+    matchMedia: () => media, setTimeout, clearTimeout,
+    ResizeObserver: class { observe() { observed = true; } disconnect() { observed = false; } },
+    addEventListener: (type, fn) => handlers.set(type, fn),
+    removeEventListener: type => handlers.delete(type),
+  };
+  sandbox.window = sandbox;
+  vm.createContext(sandbox);
+  vm.runInContext(source, sandbox);
+  const config = new sandbox.FlowFields.Config({
+    backgroundColor: "#101010", color: ["#FFFFFA", "#9FBBBB", "#CD9966"],
+    flowDensity: 0.5, flowWidth: 1, flowIntensity: 0.25,
+    layerCount: 2, layerStep: 0.1, drawDuration: duration,
+  });
+  const control = sandbox.FlowFields.FlowField("flowfield", config, { paused, initialProgress });
+  const frame = () => {
+    now += 1000 / fps;
+    const callbacks = Array.from(scheduled.values());
+    scheduled.clear();
+    for (const callback of callbacks) callback(now);
+  };
+  return {
+    control, frame,
+    snapshot: () => JSON.stringify(canvas.getContext().paths),
+    count: () => canvas.getContext().paths.length,
+    pending: () => scheduled.size,
+    hidden(value) { document.hidden = value; events.get("visibilitychange")?.(); },
+    motion(value) { media.matches = value; for (const callback of preferences) callback({ matches: value }); },
+    advance(frames) { for (let i = 0; i < frames; i++) frame(); },
+    finishFrames() { for (let i = 0; i < fps * 4 && scheduled.size; i++) frame(); assert.equal(scheduled.size, 0); },
+    disposed: () => !scheduled.size && !events.size && !handlers.size && !preferences.size && !observed
+  };
+}
+
+test("progressive drawing grows native paths and preserves exact final commands", () => {
+  const instantaneous = fixture({ duration: 0 });
+  const progressive = fixture();
+  assert.equal(progressive.count(), 0);
+  progressive.advance(10);
+  const initial = progressive.snapshot();
+  assert.notEqual(initial, "[]");
+  progressive.advance(20);
+  assert.notEqual(progressive.snapshot(), initial);
+  assert.notEqual(progressive.snapshot(), instantaneous.snapshot());
+  progressive.finishFrames();
+  assert.equal(progressive.snapshot(), instantaneous.snapshot());
+});
+
+test("timing uses elapsed time rather than refresh count", () => {
+  const slow = fixture({ fps: 30 }), fast = fixture({ fps: 120 });
+  slow.advance(15); fast.advance(60);
+  assert.ok(Math.abs(slow.count() - fast.count()) < 15);
+  slow.finishFrames(); fast.finishFrames();
+  assert.equal(slow.snapshot(), fast.snapshot());
+});
+
+test("paused preview is still, resumes, and preserves final composition", () => {
+  const staged = fixture({ paused: true, initialProgress: .06 });
+  assert.ok(staged.count() > 0);
+  const first = staged.snapshot();
+  staged.advance(20);
+  assert.equal(staged.snapshot(), first);
+  staged.control.resume();
+  staged.advance(20);
+  assert.notEqual(staged.snapshot(), first);
+  staged.control.pause();
+  const paused = staged.snapshot();
+  staged.advance(20);
+  assert.equal(staged.snapshot(), paused);
+  staged.control.resume();
+  staged.finishFrames();
+  assert.equal(staged.snapshot(), fixture({ duration: 0 }).snapshot());
+});
+
+test("visibility pause, reduced-motion finished still, and disposal", () => {
+  const still = fixture({ reducedMotion: true });
+  assert.equal(still.pending(), 0);
+  assert.equal(still.snapshot(), fixture({ duration: 0 }).snapshot());
+  const running = fixture();
+  running.advance(10);
+  const frame = running.snapshot();
+  running.hidden(true);
+  running.advance(30);
+  assert.equal(running.snapshot(), frame);
+  running.hidden(false);
+  running.advance(20);
+  assert.notEqual(running.snapshot(), frame);
+  running.motion(true);
+  assert.equal(running.snapshot(), still.snapshot());
+  running.control.destroy();
+  assert.equal(running.disposed(), true);
+});

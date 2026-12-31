@@ -14,14 +14,15 @@
 </head>
 <body>
   <a class="skip" href="#project-info">Skip to project information</a>
-  <main class="demo-page" data-kind="visualisation" data-artwork="./assets/artwork/flowfields.html">
+  <main class="demo-page" data-kind="visualisation" data-animated data-artwork="./assets/artwork/flowfields.html">
     <section class="demo-frame" aria-label="Flow Fields artwork" aria-describedby="artwork-description">
-      <div class="animation" id="demo-canvas" role="img" aria-label="A finished composition of paths following a flow field"></div>
+      <div class="animation" id="demo-canvas" role="img" aria-label="A composition of paths gradually following a flow field"></div>
     </section>
     <div class="demo-meta" id="project-info" tabindex="-1">
       <h1>Flow Fields</h1>
       <div class="project-actions">
         <div class="artwork-controls" role="group" aria-label="Artwork controls">
+          <button class="action icon-link" id="motion" type="button" aria-controls="demo-canvas" aria-label="Pause animation" title="Pause animation" hidden></button>
           <button class="action icon-link" id="regenerate" type="button" aria-controls="demo-canvas" aria-label="Regenerate artwork" title="Regenerate artwork" hidden>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 11a9 9 0 0 1 15.5-6.5L21 7M21 2v5h-5"/><path d="M21 13a9 9 0 0 1-15.5 6.5L3 17M8 17H3v5"/></svg>
           </button>
@@ -38,7 +39,7 @@
     </div>
     <section class="project-note" aria-label="About Flow Fields">
       <p id="artwork-description">Paths follow a noise-driven vector field, building layered patterns from simple directions.</p>
-      <p>Regenerate to create a fresh composition.</p>
+      <p>Watch the paths develop or regenerate to create a fresh composition.</p>
       <p class="motion-status" id="motion-status" role="status" aria-live="polite" hidden></p>
     </section>
     <noscript><p class="project-note">Enable JavaScript to view the animation. The project source is available above.</p></noscript>

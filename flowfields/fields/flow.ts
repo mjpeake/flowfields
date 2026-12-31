@@ -2,7 +2,12 @@ import { vec2 } from 'gl-matrix';
 import Config from './config';
 import { GetCellSize, GetNoise, SetDirection } from './noise';
 
-function DrawFlow(config: Config, canvas: HTMLCanvasElement, frame: number) {
+export interface FlowPath {
+    points: number[];
+    color: string;
+}
+
+function TraceFlow(config: Config, canvas: HTMLCanvasElement, frame: number): FlowPath {
     const canvasSize = Math.max(canvas.width, canvas.height);
     const cellSize = GetCellSize(canvas, config);
     const layer = frame * config.layerStep;
@@ -15,28 +20,43 @@ function DrawFlow(config: Config, canvas: HTMLCanvasElement, frame: number) {
 
     let length = 0;
 
-    const ctx = canvas.getContext("2d");
-    if (!ctx) {
-        console.error(`[FlowFields] Element with id "${canvas.id}" does not contain canvas.`);
-        return
-    }
-
-    ctx.lineWidth = config.flowWidth;
-    ctx.lineCap = "round";
-    ctx.lineJoin = "round";
-    ctx.strokeStyle = determineColor(config, currNoise, frame);
-    ctx.globalAlpha = config.flowIntensity;
-
-    ctx.beginPath();
-    ctx.moveTo(position[0], position[1])
+    const color = determineColor(config, currNoise, frame);
+    const points = [position[0], position[1]];
     while (length < canvasSize && isOnCanvas(position, canvas)) {
         vec2.scaleAndAdd(position, position, currDirection, flowStep);
-        ctx.lineTo(position[0], position[1]);
+        points.push(position[0], position[1]);
         currNoise = GetNoise(config, position, cellSize, layer);
         SetDirection(currDirection, currNoise);
         length += flowStep;
     }
-    ctx.lineTo(position[0], position[1]);
+    return { points, color };
+}
+
+export function StrokeFlow(config: Config, ctx: CanvasRenderingContext2D, path: FlowPath, fraction = 1): void {
+    const { points, color } = path;
+    const count = points.length / 2 - 1;
+    const progress = count * Math.max(0, Math.min(1, fraction));
+    if (progress <= 0) return;
+    const whole = Math.floor(progress);
+    ctx.lineWidth = config.flowWidth;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.strokeStyle = color;
+    ctx.globalAlpha = config.flowIntensity;
+    ctx.beginPath();
+    ctx.moveTo(points[0], points[1]);
+    for (let i = 1; i <= whole; i++) {
+        ctx.lineTo(points[i * 2], points[i * 2 + 1]);
+    }
+    if (whole < count && progress > whole) {
+        const part = progress - whole;
+        const i = whole * 2;
+        ctx.lineTo(points[i] + (points[i + 2] - points[i]) * part,
+            points[i + 1] + (points[i + 3] - points[i + 1]) * part);
+    } else {
+        // Preserve the native complete path, including its duplicate endpoint.
+        ctx.lineTo(points[whole * 2], points[whole * 2 + 1]);
+    }
     ctx.stroke();
 }
 
@@ -67,4 +87,4 @@ function randomBetween(min: number, max: number): number {
     return Math.random() * (max - min) + min;
 }
 
-export default DrawFlow;
+export default TraceFlow;

@@ -1,8 +1,8 @@
-import Draw from "./fields/draw";
+import Draw, { DrawOptions, FlowController } from "./fields/draw";
 import Config from "./fields/config";
 import Examples from "./fields/examples";
 
-function FlowField(id: string = "flowfield", config: Config): void {
+function FlowField(id: string = "flowfield", config: Config, options: DrawOptions = {}): FlowController | undefined {
     // Append the application canvas to the document body
     let container = <HTMLCanvasElement>document.getElementById(id);
     if (!container) {
@@ -16,11 +16,11 @@ function FlowField(id: string = "flowfield", config: Config): void {
         canvas = loadCanvas(container);
     }
     console.log("[FlowFields] Using config", config)
-    Draw(canvas, config);
+    return Draw(canvas, config, options);
 }
 
 function loadCanvas(div: HTMLElement): HTMLCanvasElement {
-    var canvas = <HTMLCanvasElement>document.createElement('canvas')
+    const canvas = document.createElement('canvas')
     canvas.id = "flowfields-canvas";
     canvas.style.width = "100%";
     canvas.style.height = "100%";
@@ -33,3 +33,5 @@ export {
     Config,
     Examples
 };
+
+export type { DrawOptions, FlowController };

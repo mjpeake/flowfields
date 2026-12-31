@@ -66,6 +66,11 @@ The updated configuration (`Config`) offers a more flexible and dynamic way to c
 - **`flowWidth`** (number):
   - Specifies the width of the flow lines. Larger values will make the flow more expansive and broader, while smaller values give a finer, tighter look. Default is `1`.
 
+#### **Progressive drawing**
+- **`drawDuration`** (number): approximate drawing duration in milliseconds; defaults to 8000. Use `0` for an immediate composition. Slower devices can take longer instead of blocking the page.
+- The renderer honours the user's reduced-motion preference by drawing the finished composition immediately.
+- `FlowFields.FlowField(id, config, { paused: true })` can start paused, and returns a controller with `pause()`, `resume()`, `restart()`, `finish()` and `destroy()`. Destroy a renderer when removing it from a page to cancel its animation and resize handlers. Optionally set `initialProgress: 0.06` to draw a small native set of paths before playback starts, useful for a paused showcase.
+
 #### **Noise and Layering Control**
 - **`noiseScale`** (number):
   - Modifies the scale of noise patterns that influence the flow. A smaller value results in more detailed noise, while larger values smooth out the noise.
