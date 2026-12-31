@@ -7,16 +7,16 @@ export interface FlowPath {
     color: string;
 }
 
-function TraceFlow(config: Config, canvas: HTMLCanvasElement, frame: number): FlowPath {
+function TraceFlow(config: Config, canvas: HTMLCanvasElement, frame: number, fieldOffset = 0, turns = 1): FlowPath {
     const canvasSize = Math.max(canvas.width, canvas.height);
     const cellSize = GetCellSize(canvas, config);
-    const layer = frame * config.layerStep;
+    const layer = frame * config.layerStep + fieldOffset;
     const flowStep = 1;
 
     let position = vec2.fromValues(randomBetween(0, canvas.width), randomBetween(0, canvas.height));
     let currNoise = GetNoise(config, position, cellSize, layer);
     let currDirection = vec2.create();
-    SetDirection(currDirection, currNoise);
+    SetDirection(currDirection, currNoise, turns);
 
     let length = 0;
 
@@ -26,7 +26,7 @@ function TraceFlow(config: Config, canvas: HTMLCanvasElement, frame: number): Fl
         vec2.scaleAndAdd(position, position, currDirection, flowStep);
         points.push(position[0], position[1]);
         currNoise = GetNoise(config, position, cellSize, layer);
-        SetDirection(currDirection, currNoise);
+        SetDirection(currDirection, currNoise, turns);
         length += flowStep;
     }
     return { points, color };

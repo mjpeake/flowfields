@@ -6,6 +6,7 @@ export interface DrawOptions {
     paused?: boolean;
     reducedMotion?: boolean;
     initialProgress?: number;
+    continuous?: "streams" | "silk" | "ink";
 }
 
 export interface FlowController {

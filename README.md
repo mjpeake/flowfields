@@ -71,6 +71,11 @@ The updated configuration (`Config`) offers a more flexible and dynamic way to c
 - The renderer honours the user's reduced-motion preference by drawing the finished composition immediately.
 - `FlowFields.FlowField(id, config, { paused: true })` can start paused, and returns a controller with `pause()`, `resume()`, `restart()`, `finish()` and `destroy()`. Destroy a renderer when removing it from a page to cancel its animation and resize handlers. Optionally set `initialProgress: 0.06` to draw a small native set of paths before playback starts, useful for a paused showcase.
 
+#### **Continuous trails**
+- Set `{ continuous: "streams" }` in the third argument to animate staggered native paths with a moving fading tail. New paths sample a slowly shifting Perlin noise slice; the existing strands complete naturally before replacement.
+- `{ continuous: "silk" }` grows and softly dissolves each entire strand; `{ continuous: "ink" }` leaves a persistent fading ink trace behind the moving heads.
+- Continuous modes are opt-in; the default progressive composition and immediate `drawDuration: 0` behavior remain unchanged. A reduced-motion preference produces a finished still rather than continuous motion.
+
 #### **Noise and Layering Control**
 - **`noiseScale`** (number):
   - Modifies the scale of noise patterns that influence the flow. A smaller value results in more detailed noise, while larger values smooth out the noise.

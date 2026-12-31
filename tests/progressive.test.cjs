@@ -6,7 +6,7 @@ const vm = require("node:vm");
 
 const source = fs.readFileSync(path.join(__dirname, "../dist/flowfields.js"), "utf8");
 
-function fixture({ duration = 1000, fps = 60, paused = false, reducedMotion = false, initialProgress = 0 } = {}) {
+function fixture({ duration = 1000, fps = 60, paused = false, reducedMotion = false, initialProgress = 0, continuous } = {}) {
   class Canvas {
     constructor() {
       this.id = "flowfield";
@@ -14,7 +14,7 @@ function fixture({ duration = 1000, fps = 60, paused = false, reducedMotion = fa
         canvas: this,
         paths: [],
         clearRect() { this.paths = []; },
-        fillRect() {},
+        fillRect() { this.paths = []; },
         drawImage(other) { this.paths = other.getContext().paths.slice(); },
         beginPath() { this.points = []; },
         moveTo(...point) { this.points.push(point); },
@@ -64,7 +64,7 @@ function fixture({ duration = 1000, fps = 60, paused = false, reducedMotion = fa
     flowDensity: 0.5, flowWidth: 1, flowIntensity: 0.25,
     layerCount: 2, layerStep: 0.1, drawDuration: duration,
   });
-  const control = sandbox.FlowFields.FlowField("flowfield", config, { paused, initialProgress });
+  const control = sandbox.FlowFields.FlowField("flowfield", config, { paused, initialProgress, continuous });
   const frame = () => {
     now += 1000 / fps;
     const callbacks = Array.from(scheduled.values());
@@ -142,3 +142,34 @@ test("visibility pause, reduced-motion finished still, and disposal", () => {
   running.control.destroy();
   assert.equal(running.disposed(), true);
 });
+
+for (const continuous of ["streams", "silk", "ink"]) {
+  test(`continuous ${continuous} keeps native strands evolving, can pause, and respects reduced motion`, () => {
+    const scene = fixture({ continuous, fps: 15 });
+    assert.ok(scene.count() > 0);
+    const before = scene.snapshot();
+    scene.advance(45);
+    assert.notEqual(scene.snapshot(), before);
+    const first = scene.snapshot();
+    scene.advance(600);
+    assert.notEqual(scene.snapshot(), first);
+    assert.equal(scene.pending(), 1);
+    assert.ok(!scene.snapshot().includes("null"), "trajectory coordinates and opacity must be finite");
+    scene.control.pause();
+    const paused = scene.snapshot();
+    scene.advance(30);
+    assert.equal(scene.snapshot(), paused);
+    scene.control.resume();
+    scene.advance(20);
+    assert.notEqual(scene.snapshot(), paused);
+    scene.hidden(true);
+    const hidden = scene.snapshot();
+    scene.advance(20);
+    assert.equal(scene.snapshot(), hidden);
+    scene.control.destroy();
+    assert.ok(scene.disposed());
+    const still = fixture({ continuous, reducedMotion: true });
+    assert.equal(still.pending(), 0);
+    assert.equal(still.snapshot(), fixture({ duration: 0 }).snapshot());
+  });
+}
