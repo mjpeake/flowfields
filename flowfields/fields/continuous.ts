@@ -74,6 +74,7 @@ export default function ContinuousDraw(
     let particles: Particle[] = [];
     let cellSize = 1;
     let nextDecay = 0;
+    const decayInterval = .5;
     let retiring: Strand[] = [];
     let retirementCapacity = 0;
     let elapsed = 0;
@@ -117,13 +118,15 @@ export default function ContinuousDraw(
         if (!dt) return;
         // Decay at a modest fixed interval so alpha survives 8-bit quantisation.
         if (time >= nextDecay) {
-            const periods = Math.floor((time - nextDecay) / .25) + 1;
-            persistentContext.globalCompositeOperation = "destination-out";
-            persistentContext.globalAlpha = 1 - Math.exp(-periods * .25 / persistence);
+            const periods = Math.floor((time - nextDecay) / decayInterval) + 1;
+            // Multiplicatively retain history alpha without repeatedly
+            // blending the palette background into individual trace colors.
+            persistentContext.globalCompositeOperation = "destination-in";
+            persistentContext.globalAlpha = Math.exp(-periods * decayInterval / persistence);
             persistentContext.fillStyle = "#000000";
             persistentContext.fillRect(0, 0, canvas.width, canvas.height);
             persistentContext.globalCompositeOperation = "source-over";
-            nextDecay += periods * .25;
+            nextDecay += periods * decayInterval;
         }
         persistentContext.lineCap = "butt";
         persistentContext.lineJoin = "round";
@@ -354,16 +357,19 @@ export default function ContinuousDraw(
         }
         if (style === "advection") {
             cellSize = GetCellSize(canvas, config);
-            const count = Math.min(shortEdge < 500 ? 650 : 1050, desired);
+            const count = Math.min(shortEdge < 500 ? 440 : 720, desired);
             for (let i = 0; i < count; i++) {
                 const particle = spawnParticle(i % layers);
                 particle.remaining *= .30 + .70 * Math.random();
                 particles.push(particle);
             }
-            const preRoll = warmup * 16;
-            nextDecay = -preRoll + .25;
+            // Run the actual field to near steady state before showing it.
+            // Larger pre-roll batches keep work bounded while integration
+            // still uses the same native one-pixel physical step.
+            const preRoll = warmup * persistence * 2.5;
+            nextDecay = -preRoll + decayInterval;
             for (let time = -preRoll; time < 0;) {
-                const next = Math.min(0, time + .12);
+                const next = Math.min(0, time + .25);
                 advectFrame(time, next);
                 time = next;
             }
