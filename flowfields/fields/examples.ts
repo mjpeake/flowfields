@@ -2,20 +2,24 @@ import Config from './config';
 
 class Examples {
     Random(): Config {
+        return this.RandomPreset().config;
+    }
+
+    RandomPreset(): { name: string, animated: boolean, config: Config } {
         const examples = [
-            { name: "Example1", create: this.Example1.bind(this) },
-            { name: "Example2", create: this.Example2.bind(this) },
-            { name: "Example3", create: this.Example3.bind(this) },
-            { name: "Example4", create: this.Example4.bind(this) },
-            { name: "Example5", create: this.Example5.bind(this) },
-            { name: "Example6", create: this.Example6.bind(this) },
-            { name: "Example7", create: this.Example7.bind(this) },
-            { name: "Example8", create: this.Example8.bind(this) },
+            { name: "Example1", animated: true, create: this.Example1.bind(this) },
+            { name: "Example2", animated: true, create: this.Example2.bind(this) },
+            { name: "Example3", animated: true, create: this.Example3.bind(this) },
+            { name: "Example4", animated: true, create: this.Example4.bind(this) },
+            { name: "Example5", animated: false, create: this.Example5.bind(this) },
+            { name: "Example6", animated: false, create: this.Example6.bind(this) },
+            { name: "Example7", animated: true, create: this.Example7.bind(this) },
+            { name: "Example8", animated: false, create: this.Example8.bind(this) },
         ];
 
         const selected = examples[Math.floor(Math.random() * examples.length)];
         console.log(`[FlowFields] Using ${selected.name}`);
-        return selected.create();
+        return { name: selected.name, animated: selected.animated, config: selected.create() };
     }
 
     Example1(): Config {

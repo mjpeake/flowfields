@@ -71,6 +71,9 @@ The updated configuration (`Config`) offers a more flexible and dynamic way to c
 - The renderer honours the user's reduced-motion preference by drawing the finished composition immediately.
 - `FlowFields.FlowField(id, config, { paused: true })` can start paused, and returns a controller with `pause()`, `resume()`, `restart()`, `finish()` and `destroy()`. Destroy a renderer when removing it from a page to cancel its animation and resize handlers. Optionally set `initialProgress: 0.06` to draw a small native set of paths before playback starts, useful for a paused showcase.
 
+#### **Project artwork**
+The standalone project page chooses an authored preset: thin Examples 1–4 and 7 use the pre-rendered moving field, while thick Examples 5, 6 and 8 are finished stills. This does not change the default `FlowField` library behaviour.
+
 #### **Continuous trails**
 The default is a gradually drawn finished composition. To animate moving particles and their fading trails instead, opt into advection:
 
