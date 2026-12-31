@@ -6,7 +6,7 @@ const vm = require("node:vm");
 
 const source = fs.readFileSync(path.join(__dirname, "../dist/flowfields.js"), "utf8");
 
-function fixture({ duration = 1000, fps = 60, paused = false, reducedMotion = false, initialProgress = 0, continuous } = {}) {
+function fixture({ duration = 1000, fps = 60, paused = false, reducedMotion = false, initialProgress = 0, continuous, continuousSpeed, continuousDensity, continuousWarmup } = {}) {
   class Canvas {
     constructor() {
       this.id = "flowfield";
@@ -64,7 +64,7 @@ function fixture({ duration = 1000, fps = 60, paused = false, reducedMotion = fa
     flowDensity: 0.5, flowWidth: 1, flowIntensity: 0.25,
     layerCount: 2, layerStep: 0.1, drawDuration: duration,
   });
-  const control = sandbox.FlowFields.FlowField("flowfield", config, { paused, initialProgress, continuous });
+  const control = sandbox.FlowFields.FlowField("flowfield", config, { paused, initialProgress, continuous, continuousSpeed, continuousDensity, continuousWarmup });
   const frame = () => {
     now += 1000 / fps;
     const callbacks = Array.from(scheduled.values());
@@ -173,3 +173,37 @@ for (const continuous of ["streams", "silk", "ink"]) {
     assert.equal(still.snapshot(), fixture({ duration: 0 }).snapshot());
   });
 }
+
+test("continuous speed and responsive strand density can be tuned independently", () => {
+  const base = fixture({ continuous: "streams" });
+  const denser = fixture({ continuous: "streams", continuousDensity: 1.35 });
+  assert.ok(denser.count() > base.count(), "more live strands must paint more path ranges");
+  const faster = fixture({ continuous: "streams", continuousSpeed: 1.2 });
+  base.advance(90);
+  faster.advance(90);
+  assert.notEqual(base.snapshot(), faster.snapshot(), "faster native path progression differs");
+  const invalid = fixture({ continuous: "streams", continuousSpeed: NaN, continuousDensity: Infinity });
+  assert.equal(invalid.snapshot(), fixture({ continuous: "streams" }).snapshot());
+  base.control.destroy(); denser.control.destroy(); faster.control.destroy(); invalid.control.destroy();
+});
+
+test("warm continuous scene starts composed but remains staggered and paused correctly", () => {
+  const warm = fixture({ continuous: "streams", continuousWarmup: .45, continuousDensity: 3, continuousSpeed: .82, paused: true });
+  const initial = warm.snapshot();
+  assert.ok(warm.count() > 0);
+  assert.equal(warm.pending(), 0);
+  warm.advance(45);
+  assert.equal(warm.snapshot(), initial);
+  warm.control.resume();
+  warm.advance(45);
+  assert.notEqual(warm.snapshot(), initial);
+  assert.ok(warm.count() > 0);
+  assert.ok(!warm.snapshot().includes("null"));
+  let minimum = Infinity;
+  for (let second = 0; second < 12; second++) {
+    warm.advance(60);
+    minimum = Math.min(minimum, warm.count());
+  }
+  assert.ok(minimum > 100, "dense streams sustain visible ranges over successive births");
+  warm.control.destroy();
+});

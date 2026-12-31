@@ -7,6 +7,9 @@ export interface DrawOptions {
     reducedMotion?: boolean;
     initialProgress?: number;
     continuous?: "streams" | "silk" | "ink";
+    continuousSpeed?: number;
+    continuousDensity?: number;
+    continuousWarmup?: number;
 }
 
 export interface FlowController {
