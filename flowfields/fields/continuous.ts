@@ -1,8 +1,18 @@
 import Config from "./config";
+import { vec2 } from "gl-matrix";
+import { GetCellSize, GetNoise, SetDirection } from "./noise";
 import TraceFlow, { FlowPath } from "./flow";
 import Draw, { DrawOptions, FlowController } from "./draw";
 
-export type ContinuousStyle = "streams" | "silk" | "ink";
+export type ContinuousStyle = "streams" | "silk" | "ink" | "advection";
+
+interface Particle {
+    position: vec2;
+    direction: vec2;
+    layer: number;
+    speed: number;
+    remaining: number;
+}
 
 interface Strand {
     path: FlowPath;
@@ -61,6 +71,9 @@ export default function ContinuousDraw(
     }
 
     let strands: Strand[] = [];
+    let particles: Particle[] = [];
+    let cellSize = 1;
+    let nextDecay = 0;
     let retiring: Strand[] = [];
     let retirementCapacity = 0;
     let elapsed = 0;
@@ -79,13 +92,67 @@ export default function ContinuousDraw(
         value !== undefined && Number.isFinite(value) ? Math.max(min, Math.min(max, value)) : fallback;
     const speedScale = bounded(options.continuousSpeed, 1, .25, 2);
     const densityScale = bounded(options.continuousDensity, 1, .5, 4);
-    const warmup = bounded(options.continuousWarmup, 0, 0, 1);
+    const warmup = bounded(options.continuousWarmup, style === "advection" ? .45 : 0, 0, 1);
     const tailScale = bounded(options.continuousTailScale, 1, .5, 2.5);
-    const persistence = style === "streams" ? bounded(options.continuousPersistence, 0, 0, 20) : 0;
+    const evolution = bounded(options.continuousEvolution, style === "advection" ? .035 : .45, 0, 1);
+    const turns = bounded(options.continuousTurns, style === "advection" ? 1.65 : 2.15, .5, 3);
+    const persistence = style === "advection" ? bounded(options.continuousPersistence, 12, 1, 20) : style === "streams" ? bounded(options.continuousPersistence, 0, 0, 20) : 0;
     const persistentCanvas = persistence > 0 ? document.createElement("canvas") : undefined;
     const persistentContext = persistentCanvas?.getContext("2d");
     const overlapBirths = style === "streams" && densityScale >= 2;
     const replacementTailFraction = .30;
+
+    function spawnParticle(layer: number): Particle {
+        return {
+            position: vec2.fromValues(Math.random() * canvas.width, Math.random() * canvas.height),
+            direction: vec2.create(), layer,
+            speed: shortEdge * .105 * speedScale * (.85 + .30 * Math.random()),
+            remaining: 9 + 13 * Math.random(),
+        };
+    }
+
+    function advectFrame(previous: number, time: number) {
+        if (!persistentContext) return;
+        const dt = Math.max(0, time - previous);
+        if (!dt) return;
+        // Decay at a modest fixed interval so alpha survives 8-bit quantisation.
+        if (time >= nextDecay) {
+            const periods = Math.floor((time - nextDecay) / .25) + 1;
+            persistentContext.globalCompositeOperation = "destination-out";
+            persistentContext.globalAlpha = 1 - Math.exp(-periods * .25 / persistence);
+            persistentContext.fillStyle = "#000000";
+            persistentContext.fillRect(0, 0, canvas.width, canvas.height);
+            persistentContext.globalCompositeOperation = "source-over";
+            nextDecay += periods * .25;
+        }
+        persistentContext.lineCap = "butt";
+        persistentContext.lineJoin = "round";
+        persistentContext.lineWidth = config.flowWidth;
+        persistentContext.globalAlpha = config.flowIntensity;
+        const colors = Array.isArray(config.color) ? config.color : [config.color];
+        for (let i = 0; i < particles.length; i++) {
+            const p = particles[i];
+            const duration = Math.min(dt, p.remaining);
+            const steps = Math.max(1, Math.ceil(duration * p.speed));
+            const step = duration * p.speed / steps;
+            persistentContext.strokeStyle = colors[p.layer % colors.length];
+            persistentContext.beginPath();
+            persistentContext.moveTo(p.position[0], p.position[1]);
+            for (let n = 0; n < steps; n++) {
+                const z = p.layer * config.layerStep + (previous + duration * n / steps) * evolution;
+                SetDirection(p.direction, GetNoise(config, p.position, cellSize, z), turns);
+                vec2.scaleAndAdd(p.position, p.position, p.direction, step);
+                persistentContext.lineTo(p.position[0], p.position[1]);
+            }
+            persistentContext.stroke();
+            p.remaining -= duration;
+            if (p.remaining <= 0 || p.position[0] < -4 || p.position[0] > canvas.width + 4 ||
+                p.position[1] < -4 || p.position[1] > canvas.height + 4) {
+                particles[i] = spawnParticle(p.layer);
+            }
+        }
+        persistentContext.globalAlpha = 1;
+    }
 
     function spawn(layer: number, start: number): Strand {
         // Preserve the native Perlin vector field and path integrator. Reject
@@ -93,8 +160,7 @@ export default function ContinuousDraw(
         // New particles sample a gradually changing z slice; living strands
         // preserve their existing trajectories and naturally dissolve before
         // being replaced in the evolving field.
-        const offset = elapsed * .45;
-        const turns = 2.15;
+        const offset = elapsed * evolution;
         let path = TraceFlow(config, canvas, layer, offset, turns);
         for (let attempt = 0; attempt < 3 && path.points.length / 2 < shortEdge * .14; attempt++) {
             path = TraceFlow(config, canvas, layer, offset, turns);
@@ -142,6 +208,7 @@ export default function ContinuousDraw(
         ctx!.fillStyle = config.backgroundColor;
         ctx!.fillRect(0, 0, canvas.width, canvas.height);
         if (persistentCanvas && persistentContext) ctx!.drawImage(persistentCanvas, 0, 0);
+        if (style === "advection") return;
         for (const strand of retiring) drawStrand(strand);
         for (const strand of strands) drawStrand(strand);
         ctx!.globalAlpha = 1;
@@ -209,7 +276,7 @@ export default function ContinuousDraw(
     }
 
     function request() {
-        if (!raf && !paused && !destroyed && !document.hidden && strands.length) {
+        if (!raf && !paused && !destroyed && !document.hidden && (strands.length || particles.length)) {
             raf = requestAnimationFrame(frame);
         }
     }
@@ -223,6 +290,13 @@ export default function ContinuousDraw(
         // preserving speed at 30, 60 or 120+ Hz without painting redundant frames.
         if (timestamp - lastPaint >= 1000 / 30 - 0.5) {
             lastPaint = timestamp;
+            if (style === "advection") {
+                advectFrame(lastPaintElapsed, elapsed);
+                paint();
+                lastPaintElapsed = elapsed;
+                request();
+                return;
+            }
             if (style === "ink") inkFrame(lastPaintElapsed);
             if (persistentContext) persistentFrame(lastPaintElapsed);
             retiring = retiring.filter(strand => elapsed - strand.start < strand.travel + strand.tail);
@@ -250,7 +324,7 @@ export default function ContinuousDraw(
         const box = canvas.getBoundingClientRect();
         const width = Math.floor(box.width), height = Math.floor(box.height);
         if (width < 1 || height < 1) return;
-        if (!force && strands.length && canvas.width === width && canvas.height === height) return;
+        if (!force && (strands.length || particles.length) && canvas.width === width && canvas.height === height) return;
         cancel();
         canvas.width = width;
         canvas.height = height;
@@ -272,10 +346,30 @@ export default function ContinuousDraw(
         retirementCapacity = overlapBirths ? Math.min(cap - targetCount, Math.round(targetCount * .38)) : 0;
         strands = [];
         retiring = [];
+        particles = [];
         if (persistentCanvas && persistentContext) {
             persistentCanvas.width = width;
             persistentCanvas.height = height;
             persistentContext.clearRect(0, 0, width, height);
+        }
+        if (style === "advection") {
+            cellSize = GetCellSize(canvas, config);
+            const count = Math.min(shortEdge < 500 ? 650 : 1050, desired);
+            for (let i = 0; i < count; i++) {
+                const particle = spawnParticle(i % layers);
+                particle.remaining *= .30 + .70 * Math.random();
+                particles.push(particle);
+            }
+            const preRoll = warmup * 16;
+            nextDecay = -preRoll + .25;
+            for (let time = -preRoll; time < 0;) {
+                const next = Math.min(0, time + .12);
+                advectFrame(time, next);
+                time = next;
+            }
+            paint();
+            request();
+            return;
         }
         for (let i = 0; i < targetCount; i++) {
             const strand = spawn(i % layers, 0);
@@ -347,6 +441,7 @@ export default function ContinuousDraw(
             media.removeEventListener?.("change", handleMotion);
             strands = [];
             retiring = [];
+            particles = [];
             if (persistentCanvas) persistentCanvas.width = persistentCanvas.height = 0;
         },
     };
